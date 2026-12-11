@@ -42,6 +42,19 @@ input[type=range]{accent-color:var(--gold);width:120px}
 .res table{width:100%;border-collapse:collapse;font-size:13px;margin:8px 0}.res td{padding:3px 0;border-bottom:1px solid var(--line)}.res td:last-child{text-align:right;font-variant-numeric:tabular-nums}
 .res .row{display:flex;gap:8px;justify-content:flex-end;margin-top:10px}
 #lhDlg{max-width:760px;width:calc(100% - 24px)}
+#lyr{position:absolute;left:50%;top:10px;transform:translateX(-50%);width:min(900px,calc(100% - 120px));text-align:center;pointer-events:none;z-index:3}
+#lyr .cur{font-size:clamp(20px,2.8vw,34px);font-weight:700;color:#fff;text-shadow:0 2px 8px #000,0 0 2px #000;line-height:1.3;min-height:1.3em}
+#lyr .nxt{font-size:clamp(14px,1.8vw,20px);color:#9fb0d3;text-shadow:0 1px 4px #000;margin-top:4px;min-height:1.3em}
+#syncBar{position:absolute;left:50%;bottom:calc(var(--kb,120px) + 14px);transform:translateX(-50%);background:rgba(18,27,46,.96);border:1px solid var(--gold);border-radius:14px;padding:12px 16px;z-index:6;width:min(640px,calc(100% - 24px))}
+#syncBar .sline{margin-bottom:10px;font-size:15px;color:var(--dim)}#syncBar .sline b{color:var(--ink);font-size:18px}
+#syncBar .srow{display:flex;gap:8px;flex-wrap:wrap}#syncTap{flex:1;height:56px;font-size:17px}
+#lyrDlg{max-width:780px;width:calc(100% - 24px)}#lyrDlg p{color:var(--dim);font-size:13px;margin:0 0 10px}
+#lyrText{width:100%;font-family:inherit;font-size:16px;line-height:1.5;color:var(--ink);background:#0f1729;border:1px solid #2c3d60;border-radius:8px;padding:8px}
+#lyrList{max-height:36vh;overflow:auto;margin-top:10px;border-top:1px solid var(--line)}
+.lrow{display:flex;align-items:center;gap:6px;padding:5px 0;border-bottom:1px solid var(--line)}
+.lrow .tm{width:62px;font-variant-numeric:tabular-nums;color:var(--gold);font-size:13px;flex:none}.lrow .tm.none{color:var(--dim)}
+.lrow .tx{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.lrow button{height:34px;padding:0 9px;flex:none}
 #lhDlg .opts{display:flex;flex-wrap:wrap;gap:10px 14px;align-items:center;margin-bottom:12px}
 #chordGrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(112px,1fr));gap:6px;max-height:42vh;overflow:auto;padding:2px}
 #chordGrid label{display:flex;flex-direction:column;font-size:11px;color:var(--dim)}
@@ -137,11 +150,17 @@ dialog td:first-child{white-space:nowrap;color:var(--gold)}
   </div>
   <label class="lab"><input id="metro" type="checkbox"> Metronome</label>
   <button id="lhBtn" title="Make a new left-hand part from the chords">Left hand…</button>
+  <button id="lyrBtn" title="Add the song's words and time them to the music">Lyrics…</button>
   <span class="time" id="scoreTxt"></span>
 </div>
 <main id="stage">
   <canvas id="cv"></canvas>
   <div class="res hidden" id="res"></div>
+  <div id="lyr" class="hidden"><div class="cur" dir="auto"></div><div class="nxt" dir="auto"></div></div>
+  <div id="syncBar" class="hidden">
+    <div class="sline"><span id="syncNum"></span> <b id="syncTxt" dir="auto"></b></div>
+    <div class="srow"><button id="syncTap" class="primary">Tap: this line starts now</button><button id="syncUndo">Back one line</button><button id="syncStop">Done</button></div>
+  </div>
   <div class="welcome" id="welcome">
     <div class="card">
       <h2>Open a song to practise</h2>
@@ -224,6 +243,24 @@ dialog td:first-child{white-space:nowrap;color:var(--gold)}
     <button class="primary" id="lhApply">Apply to left hand</button>
   </div>
 </dialog>
+<dialog id="lyrDlg">
+  <h3>Lyrics</h3>
+  <p>1. Type or paste the words, one line (sentence) per row, and press “Use these lines”. Persian works too.<br>2. Press “Time the lines”: the song plays, and you tap once at the moment each line starts. Taps snap to the nearest note.<br>3. Fix any time below with − / +, or move the song to the right spot and press “Here”.</p>
+  <textarea id="lyrText" dir="auto" rows="6" placeholder="One line of the song per row"></textarea>
+  <div class="foot" style="justify-content:flex-start">
+    <button id="lyrUse">Use these lines</button>
+    <button class="primary" id="lyrSync">Time the lines</button>
+    <label class="lab"><input type="checkbox" id="lyrShow"> Show lyrics while playing</label>
+  </div>
+  <div id="lyrList"></div>
+  <div class="foot">
+    <button id="lyrImp">Import .lrc</button>
+    <button id="lyrExp">Export .lrc</button>
+    <span style="flex:1"></span>
+    <button id="lyrClose">Close</button>
+  </div>
+  <input type="file" id="lrcIn" accept=".lrc,.txt,text/plain" class="hidden">
+</dialog>
 <dialog id="help">
   <h3>How to use Piano Studio</h3>
   <table>
@@ -247,6 +284,7 @@ dialog td:first-child{white-space:nowrap;color:var(--gold)}
     <tr><td>Cmd+A, C, V</td><td>Select all, copy, paste at the keyboard line.</td></tr>
     <tr><td>● Record</td><td>Counts in one bar, then records what you play into the hand chosen in “I play”. “Replace my hand” swaps out that hand’s notes where you played; “Add to song” keeps them.</td></tr>
     <tr><td>Left hand…</td><td>Builds a new left hand from the chords: root, octaves, block or broken chords, Alberti, waltz or a Persian 6/8 groove, each with an easy version.</td></tr>
+    <tr><td>Lyrics…</td><td>Paste the words one line per row, then “Time the lines” and tap as each line starts. The current line shows big above the notes. Lyrics are saved inside the .mid file.</td></tr>
     <tr><td>Cmd+S</td><td>Save. Your work is also kept automatically in this browser.</td></tr>
   </table>
   <p style="text-align:right;margin:14px 0 0"><button id="helpClose">Close</button></p>
@@ -293,9 +331,9 @@ function songEnd(){ let e = 0; for (const n of song.notes) e = Math.max(e, n.s +
 function sortNotes(){ song.notes.sort((a, b) => a.s - b.s || a.p - b.p); }
 
 /* ---------- undo ---------- */
-function snap(){ return JSON.stringify({ notes: song.notes, bpm: song.bpm, bpb: song.bpb, den: song.den, chords: song.chords || null }); }
+function snap(){ return JSON.stringify({ notes: song.notes, bpm: song.bpm, bpb: song.bpb, den: song.den, chords: song.chords || null, lyrics: song.lyrics || [] }); }
 function pushUndo(){ undoStack.push(snap()); if (undoStack.length > 300) undoStack.shift(); redoStack = []; }
-function restore(s){ const o = JSON.parse(s); song.notes = o.notes; song.bpm = o.bpm; song.bpb = o.bpb; song.den = o.den || 4; song.chords = o.chords || null; const ids = new Set(song.notes.map(n => n.id)); for (const id of [...sel]) if (!ids.has(id)) sel.delete(id); changed(); }
+function restore(s){ const o = JSON.parse(s); song.notes = o.notes; song.bpm = o.bpm; song.bpb = o.bpb; song.den = o.den || 4; song.chords = o.chords || null; song.lyrics = o.lyrics || []; const ids = new Set(song.notes.map(n => n.id)); for (const id of [...sel]) if (!ids.has(id)) sel.delete(id); changed(); }
 function undo(){ if (!undoStack.length) return; redoStack.push(snap()); restore(undoStack.pop()); }
 function redo(){ if (!redoStack.length) return; undoStack.push(snap()); restore(redoStack.pop()); }
 function changed(){ sortNotes(); autosave(); syncPlayback(); refreshUI(); dirty = true; }
@@ -306,6 +344,7 @@ function setSong(s, handle){
   sel.clear(); undoStack = []; redoStack = []; fileHandle = handle || null;
   P.t = 0; P.A = P.B = null; P.loop = false;
   $('welcome').classList.add('hidden'); $('name').value = song.name;
+  if (!song.lyrics) song.lyrics = []; lyrIdx = -2; renderLyrList();
   layout(); changed();
 }
 function newSong(){ setSong({ name:'Untitled song', bpm:100, bpb:4, den:4, notes:[] }); toast('Empty song. Double-click to add notes.'); }
@@ -324,6 +363,7 @@ function parseMidi(buf, fname){
     const id = tag(), len = d.getUint32(p); p += 4; const end = p + len;
     if (id !== 'MTrk'){ p = end; continue; }
     const tr = { name:'', notes:[], chans:new Set() }, open = {}; let t = 0, st = 0;
+    tracks.lyr = tracks.lyr || [];
     while (p < end){
       t += vlq(); let b = d.getUint8(p);
       if (b & 0x80){ st = b; p++; }
@@ -332,6 +372,7 @@ function parseMidi(buf, fname){
         if (ty === 0x51 && l >= 3) tempos.push({ t, us: (d.getUint8(s) << 16) | (d.getUint8(s+1) << 8) | d.getUint8(s+2) });
         else if (ty === 0x58 && !ts){ ts = d.getUint8(s); tsd = 2 ** d.getUint8(s + 1); }
         else if (ty === 0x03 && !tr.name){ tr.name = new TextDecoder().decode(new Uint8Array(buf, s, l)); }
+        else if (ty === 0x05 && l){ tracks.lyr.push({ t, text:new TextDecoder().decode(new Uint8Array(buf, s, l)) }); }
         else if (ty === 0x2F) { p = end; }
       } else if (st === 0xF0 || st === 0xF7){ p += vlq(); }
       else {
@@ -359,7 +400,15 @@ function parseMidi(buf, fname){
     if (ch.length >= 2){ ch.sort((a, b) => a - b); for (const n of tr.notes) notes.push({ ...n, h: n.ch === ch[0] ? 'R' : 'L' }); }
     else { const hn = handOfName(tr.name); for (const n of tr.notes) notes.push({ ...n, h: hn || (n.p >= 60 ? 'R' : 'L') }); }
   }
+  const lyr = (tracks.lyr || []).sort((a, b) => a.t - b.t), lyrics = [];
+  const marked = lyr.some(x => /^[\/\\]|[\r\n]$/.test(x.text));
+  for (const x of lyr){
+    const raw = x.text, starts = !marked || /^[\/\\]/.test(raw) || !lyrics.length || /[\r\n]$/.test(lyrics[lyrics.length - 1].raw || '');
+    const txt = raw.replace(/^[\/\\]/, '').replace(/[\r\n]+$/, '');
+    if (starts) lyrics.push({ t:toSec(x.t), text:txt, raw }); else { const L = lyrics[lyrics.length - 1]; L.text += txt; L.raw = raw; }
+  }
   return {
+    lyrics: lyrics.map(l => ({ t:l.t, text:l.text.trim() })).filter(l => l.text),
     name: fname.replace(/\.(mid|midi)$/i, ''), bpm: Math.round(60e6 / tempos[0].us * 10) / 10, bpb: ts || 4, den: ts ? tsd : 4,
     notes: notes.map(n => { const s = toSec(n.a); return { p:n.p, s, d:Math.max(.03, toSec(n.b) - s), v:n.v, h:n.h }; })
   };
@@ -378,7 +427,9 @@ function trackB(events, name){
 function buildMidi(){
   const PPQ = 480, us = Math.round(60e6 / song.bpm), tps = PPQ * song.bpm / 60;
   const den = Math.round(Math.log2(song.den || 4));
-  const meta = trackB([{ t:0, o:0, b:[0xFF,0x51,0x03, us >> 16 & 255, us >> 8 & 255, us & 255] }, { t:0, o:0, b:[0xFF,0x58,0x04, song.bpb, den, 24, 8] }], 'Tempo');
+  const mev = [{ t:0, o:0, b:[0xFF,0x51,0x03, us >> 16 & 255, us >> 8 & 255, us & 255] }, { t:0, o:0, b:[0xFF,0x58,0x04, song.bpb, den, 24, 8] }];
+  for (const l of song.lyrics || []) if (l.t != null && l.text){ const tb = [...new TextEncoder().encode(l.text)]; mev.push({ t:Math.max(0, Math.round(l.t * tps)), o:1, b:[0xFF, 0x05, ...vlqB(tb.length), ...tb] }); }
+  const meta = trackB(mev, 'Tempo');
   const mk = (h, ch) => { const ev = [{ t:0, o:0, b:[0xC0 | ch, 0] }]; for (const n of song.notes.filter(n => n.h === h)){ const a = Math.round(n.s * tps), b = Math.max(a + 10, Math.round((n.s + n.d) * tps)); ev.push({ t:a, o:1, b:[0x90 | ch, n.p, n.v || 80] }, { t:b, o:0, b:[0x80 | ch, n.p, 0] }); } return ev; };
   const hdr = [0x4D,0x54,0x68,0x64,0,0,0,6,0,1,0,3, PPQ >> 8, PPQ & 255];
   return new Uint8Array([...hdr, ...meta, ...trackB(mk('R', 0), 'Right Hand'), ...trackB(mk('L', 1), 'Left Hand')]);
@@ -506,6 +557,84 @@ function showResults(){
   again.onclick = () => { el.classList.add('hidden'); seek(P.loop && P.A != null ? P.A : P.from); play(); };
   const close = document.createElement('button'); close.textContent = 'Close'; close.onclick = () => el.classList.add('hidden');
   row.append(close, again); el.append(h3, big, note, tb, tip, row); el.classList.remove('hidden');
+}
+
+/* ---------- lyrics ---------- */
+let lyrIdx = -2; const SYNC = { on:false, i:0, mode:null };
+function curLyric(t){ let k = -1; const L = song.lyrics || []; for (let i = 0; i < L.length; i++){ if (L[i].t != null && L[i].t <= t + .05) k = i; } return k; }
+function updLyrics(){
+  const L = song.lyrics || [], box = $('lyr');
+  const show = L.length && prefs.showLyrics !== false && L.some(l => l.t != null);
+  box.classList.toggle('hidden', !show && !SYNC.on); if (!show && !SYNC.on) return;
+  const k = curLyric(P.t); if (k === lyrIdx) return; lyrIdx = k;
+  let nx = k + 1; while (nx < L.length && L[nx].t == null && !SYNC.on) nx++;
+  box.querySelector('.cur').textContent = k >= 0 ? L[k].text : '';
+  box.querySelector('.nxt').textContent = nx < L.length ? L[nx].text : '';
+}
+const fmtL = t => t == null ? '--:--' : Math.floor(t / 60) + ':' + (t % 60).toFixed(1).padStart(4, '0');
+function renderLyrList(){
+  const box = $('lyrList'); if (!box) return; box.innerHTML = '';
+  (song.lyrics || []).forEach((l, i) => {
+    const row = document.createElement('div'); row.className = 'lrow';
+    const tm = document.createElement('span'); tm.className = 'tm' + (l.t == null ? ' none' : ''); tm.textContent = fmtL(l.t);
+    const tx = document.createElement('span'); tx.className = 'tx'; tx.dir = 'auto'; tx.textContent = l.text;
+    const b = (lab, title, fn) => { const x = document.createElement('button'); x.textContent = lab; x.title = title; x.onclick = fn; return x; };
+    const nud = d => () => { if (l.t == null) return; pushUndo(); l.t = Math.max(0, l.t + d); lyrChanged(); };
+    row.append(tm, tx,
+      b('−', 'Earlier by 0.1 s', nud(-.1)), b('+', 'Later by 0.1 s', nud(.1)),
+      b('Here', 'Start this line at the current song position', () => { pushUndo(); l.t = Math.max(0, P.t); lyrChanged(); }),
+      b('▶', 'Play from this line', () => { if (l.t == null) return; $('lyrDlg').close(); seek(Math.max(0, l.t - 1)); play(); }));
+    box.append(row);
+  });
+}
+function lyrChanged(){ lyrIdx = -2; autosave(); renderLyrList(); refreshUI(); dirty = true; }
+function useLines(){
+  const lines = $('lyrText').value.split(/\r?\n/).map(x => x.trim()).filter(Boolean), old = song.lyrics || [];
+  pushUndo(); song.lyrics = lines.map((text, i) => ({ text, t: old[i] ? old[i].t : null })); lyrChanged();
+  toast(lines.length + ' lines ready. Now press “Time the lines”.');
+}
+function openLyrics(){
+  $('lyrText').value = (song.lyrics || []).map(l => l.text).join('\n');
+  $('lyrShow').checked = prefs.showLyrics !== false; renderLyrList(); $('lyrDlg').showModal();
+}
+function syncStart(){
+  const typed = $('lyrText').value.split(/\r?\n/).map(x => x.trim()).filter(Boolean);
+  if (typed.join('\n') !== (song.lyrics || []).map(l => l.text).join('\n')) useLines();
+  const L = song.lyrics || []; if (!L.length){ toast('Type the lyrics first, one line per row'); return; }
+  if (!song.notes.length){ toast('Open a song first'); return; }
+  $('lyrDlg').close();
+  let i = L.findIndex(l => l.t == null); if (i < 0) i = 0;
+  stop(); SYNC.on = true; SYNC.undone = false; SYNC.i = i; SYNC.mode = prefs.mode; prefs.mode = 'listen'; $('mode').value = 'listen';
+  seek(i > 0 && L[i - 1].t != null ? Math.max(0, L[i - 1].t - 1) : 0);
+  syncShow(); $('syncBar').classList.remove('hidden'); play();
+}
+function syncShow(){ const L = song.lyrics; $('syncNum').textContent = 'Line ' + (SYNC.i + 1) + ' of ' + L.length + ':'; $('syncTxt').textContent = L[SYNC.i] ? L[SYNC.i].text : ''; lyrIdx = -2; }
+function syncTap(){
+  if (!SYNC.on) return; const L = song.lyrics, line = L[SYNC.i]; if (!line) return;
+  let t = Math.max(0, P.t - .08), best = null, bd = .35;
+  for (const n of song.notes){ if (n.s > t + .25) break; const d = Math.abs(n.s - t); if (d < bd){ bd = d; best = n.s; } }
+  if (!SYNC.undone){ pushUndo(); SYNC.undone = true; }
+  line.t = best != null ? best : t; SYNC.i++; lyrChanged();
+  if (SYNC.i >= L.length){ syncEnd(); toast('All lines are timed. Press Play to see them.'); } else syncShow();
+}
+function syncBack(){ if (!SYNC.on || SYNC.i === 0) return; SYNC.i--; const L = song.lyrics; L[SYNC.i].t = null; lyrChanged(); syncShow(); seek(Math.max(0, (SYNC.i > 0 && L[SYNC.i - 1].t != null ? L[SYNC.i - 1].t : 0) - .5)); }
+function syncEnd(){ if (!SYNC.on) return; SYNC.on = false; prefs.mode = SYNC.mode; $('mode').value = prefs.mode; $('syncBar').classList.add('hidden'); lyrIdx = -2; dirty = true; }
+function exportLrc(){
+  const txt = (song.lyrics || []).filter(l => l.t != null).map(l => '[' + String(Math.floor(l.t / 60)).padStart(2, '0') + ':' + (l.t % 60).toFixed(2).padStart(5, '0') + ']' + l.text).join('\n');
+  if (!txt){ toast('Time the lines first'); return; }
+  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([txt], { type:'text/plain;charset=utf-8' })); a.download = safeName() + '.lrc'; a.click(); toast('Saved ' + safeName() + '.lrc');
+}
+async function importLrc(f){
+  const txt = await f.text(), out = [];
+  for (const line of txt.split(/\r?\n/)){
+    const tags = [...line.matchAll(/\[(\d+):(\d+(?:\.\d+)?)\]/g)], text = line.replace(/\[[^\]]*\]/g, '').trim();
+    if (!text) continue;
+    if (!tags.length){ if (!/^\[/.test(line)) out.push({ t:null, text }); continue; }
+    for (const m of tags) out.push({ t: +m[1] * 60 + +m[2], text });
+  }
+  if (!out.length){ toast('No lyrics found in ' + f.name); return; }
+  out.sort((a, b) => (a.t ?? 1e9) - (b.t ?? 1e9));
+  pushUndo(); song.lyrics = out; $('lyrText').value = out.map(l => l.text).join('\n'); lyrChanged(); toast(out.length + ' lines imported');
 }
 
 /* ---------- left-hand styles ---------- */
@@ -732,6 +861,7 @@ function play(){
 function stop(){
   const was = P.playing; P.playing = false; P.waiting = false;
   if (REC.on) finishRec();
+  if (SYNC.on && P.t > songEnd()) syncEnd();
   else if (was && practising() && (P.hits + P.miss + P.wrong) > 0) showResults();
   for (const v of voices.splice(0)) v && v.stop();
   if (midiOut || bleChar) sendOut([0xB0, 123, 0], 0);
@@ -764,7 +894,7 @@ function tick(now){
     dirty = true;
   }
   if (flash.size){ for (const [p, f] of flash) if (f.until < now) flash.delete(p); dirty = true; }
-  if (dirty){ draw(); dirty = false; updTime(); }
+  if (dirty){ draw(); dirty = false; updTime(); updLyrics(); }
   requestAnimationFrame(tick);
 }
 function updTime(){
@@ -784,7 +914,7 @@ function layout(){
     lo = Math.max(21, lo); hi = Math.min(108, hi);
   }
   let whites = 0; for (let p = lo; p <= hi; p++) if (!isBlack(p)) whites++;
-  const ww = W / whites; KBH = clamp(ww * 5.2, 90, 150); ROLL = H - KBH; KX = {};
+  const ww = W / whites; KBH = clamp(ww * 5.2, 90, 150); ROLL = H - KBH; KX = {}; $('stage').style.setProperty('--kb', KBH + 'px');
   let i = 0;
   for (let p = lo; p <= hi; p++){
     if (!isBlack(p)){ KX[p] = { x:i * ww, w:ww, b:false }; i++; }
@@ -842,6 +972,12 @@ function draw(){
       ctx.fillStyle = 'rgba(11,18,32,.75)'; const tw = ctx.measureText(tx).width; ctx.fillRect(30, y - 18, tw + 10, 16);
       ctx.fillStyle = '#f5c451'; ctx.fillText(tx, 35, y - 6);
     }
+  }
+  if (song.lyrics && song.lyrics.length){
+    ctx.font = '600 12px sans-serif';
+    for (const l of song.lyrics){ if (l.t == null) continue; const y = Y(l.t); if (y < 0 || y > ROLL) continue;
+      ctx.fillStyle = 'rgba(255,255,255,.35)'; ctx.fillRect(W - 120, y, 120, 1);
+      const tx = l.text.length > 16 ? l.text.slice(0, 15) + '…' : l.text; ctx.fillStyle = 'rgba(230,236,250,.75)'; ctx.textAlign = 'right'; ctx.fillText('♪ ' + tx, W - 6, y - 4); ctx.textAlign = 'left'; }
   }
   // notes
   const lab = prefs.labels !== 'none';
@@ -1061,6 +1197,11 @@ $('tDown').onclick = () => transpose(-1); $('tUp').onclick = () => transpose(1);
 $('recBtn').onclick = () => REC.on ? stop() : startRec();
 $('metro').checked = !!prefs.metro; $('metro').addEventListener('change', e => { prefs.metro = e.target.checked; savePrefs(); });
 $('recMode').value = prefs.recMode || 'replace'; $('recMode').addEventListener('change', e => { prefs.recMode = e.target.value; savePrefs(); });
+$('lyrBtn').onclick = openLyrics; $('lyrClose').onclick = () => $('lyrDlg').close(); $('lyrUse').onclick = useLines; $('lyrSync').onclick = syncStart;
+$('lyrShow').onchange = e => { prefs.showLyrics = e.target.checked; savePrefs(); lyrIdx = -2; dirty = true; };
+$('lyrExp').onclick = exportLrc; $('lyrImp').onclick = () => $('lrcIn').click(); $('lrcIn').onchange = e => { const f = e.target.files[0]; if (f) importLrc(f); e.target.value = ''; };
+$('syncTap').addEventListener('pointerdown', e => { e.preventDefault(); syncTap(); });
+$('syncUndo').onclick = syncBack; $('syncStop').onclick = () => { syncEnd(); stop(); };
 $('lhBtn').onclick = openLH; $('lhClose').onclick = () => $('lhDlg').close(); $('lhApply').onclick = applyLH;
 $('lhDetect').onclick = () => { detectAll(+$('lhPer').value); renderChordGrid(); autosave(); dirty = true; };
 $('lhPer').onchange = () => { detectAll(+$('lhPer').value); renderChordGrid(); autosave(); dirty = true; };
@@ -1087,6 +1228,7 @@ $('midiBtn').onclick = async () => {
 addEventListener('keydown', e => {
   if (e.target.matches('input[type=text],input[type=number]')) return;
   const mod = e.metaKey || e.ctrlKey, k = e.key;
+  if (SYNC.on && (k === 'Enter' || k === 't' || k === 'T')){ e.preventDefault(); syncTap(); return; }
   if (k === ' '){ e.preventDefault(); P.playing ? stop() : play(); }
   else if (mod && k.toLowerCase() === 'z'){ e.preventDefault(); e.shiftKey ? redo() : undo(); }
   else if (mod && k.toLowerCase() === 'y'){ e.preventDefault(); redo(); }
@@ -1120,7 +1262,7 @@ else { layout(); refreshUI(); }
 updPianoBtn();
 // reconnect the piano without asking if Chrome already allowed it
 if (navigator.permissions) navigator.permissions.query({ name:'midi' }).then(s => { if (s.state === 'granted') connectMidi(true); }).catch(() => {});
-window.__ps = { REC, startRec, detectAll, applyLH, openLH, lhGen, segs, rect, roll: () => ROLL, song: () => song, P, prefs, parseMidi, buildMidi, userOn, userOff, play, stop, seek, sel: () => sel };
+window.__ps = { SYNC, syncStart, syncTap, useLines, importLrc, curLyric, REC, startRec, detectAll, applyLH, openLH, lhGen, segs, rect, roll: () => ROLL, song: () => song, P, prefs, parseMidi, buildMidi, userOn, userOff, play, stop, seek, sel: () => sel };
 requestAnimationFrame(tick);
 }
 </script>
