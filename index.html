@@ -153,6 +153,7 @@ dialog td:first-child{white-space:nowrap;color:var(--gold)}
   </div>
   <label class="lab"><input id="metro" type="checkbox"> Metronome</label>
   <button id="lhBtn" title="Make a new left-hand part from the chords">Left hand…</button>
+  <button id="newLhBtn" title="Replace the left hand of some bars by playing it on your piano">● New left hand</button>
   <button id="lyrBtn" title="Add the song's words and time them to the music">Lyrics…</button>
   <span class="time" id="scoreTxt"></span>
 </div>
@@ -606,8 +607,9 @@ function updStrips(){
   const r = barRange(), bs = $('barStrip'), ps = $('pendStrip');
   if (!bs) return;
   ps.classList.toggle('hidden', !PEND);
-  bs.classList.toggle('hidden', !r || !!PEND);
-  if (r) $('barTxt').textContent = (r.list.length === 1 ? 'Bar ' : 'Bars ') + barsLabel(r.list) + ' selected';
+  bs.classList.toggle('hidden', (!r && !barMode) || !!PEND);
+  for (const id of ['bPlay','bLoop','bRec','bSelN']) $(id).disabled = !r;
+  $('barTxt').textContent = r ? (r.list.length === 1 ? 'Bar ' : 'Bars ') + barsLabel(r.list) + ' selected' : 'Drag down over the bars you want (or along the bar numbers on the left), then:';
   if (PEND){ const n = song.notes.filter(x => x.pend).length; $('pendTxt').textContent = 'New left hand for bars ' + barsLabel(PEND.bars) + ': ' + n + ' notes (orange). Edit them, then'; }
 }
 function startReplace(){
@@ -672,7 +674,7 @@ function setBarSelDrag(i){ const d = drag, lo = Math.min(d.i0, i), hi = Math.max
 
 /* ---------- lyrics ---------- */
 let lyrIdx = -2;
-const RUL = 34, barSel = new Set(); let PEND = null, lineMode = false, barMode = false; const SYNC = { on:false, i:0, mode:null };
+const RUL = 44, barSel = new Set(); let PEND = null, lineMode = false, barMode = false; const SYNC = { on:false, i:0, mode:null };
 function curLyric(t){ let k = -1; const L = song.lyrics || []; for (let i = 0; i < L.length; i++){ if (L[i].t != null && L[i].t <= t + .05) k = i; } return k; }
 function updLyrics(){
   const L = song.lyrics || [], box = $('lyr');
@@ -1077,13 +1079,13 @@ function draw(){
   ctx.font = '11px sans-serif';
   // selected bars
   if (barSel.size){ for (const i of barSel){ const ya = Y(barT(i)), yb = Y(barT(i + 1)); if (ya < 0 || yb > ROLL) continue; ctx.fillStyle = 'rgba(245,196,81,.10)'; ctx.fillRect(0, yb, W, ya - yb); ctx.fillStyle = 'rgba(245,196,81,.75)'; ctx.fillRect(0, yb, RUL, ya - yb); } }
-  ctx.fillStyle = 'rgba(5,9,18,.55)'; ctx.fillRect(0, 0, RUL, ROLL);
+  ctx.fillStyle = barMode ? 'rgba(245,196,81,.16)' : 'rgba(40,55,90,.55)'; ctx.fillRect(0, 0, RUL, ROLL); ctx.fillStyle = 'rgba(245,196,81,.5)'; ctx.fillRect(RUL - 1, 0, 1, ROLL);
   for (let b = Math.floor((t0 - OFF()) / bl); OFF() + b * bl <= t1; b++){
     const y = Math.round(Y(OFF() + b * bl)) + .5, bar = ((b % song.bpb) + song.bpb) % song.bpb === 0;
     if (!bar && !showBeats) continue;
     const strong = lineMode && bar;
     ctx.fillStyle = strong ? 'rgba(245,196,81,.8)' : bar ? 'rgba(160,180,225,.28)' : 'rgba(160,180,225,.08)'; ctx.fillRect(0, y - (strong ? 1 : 0), W, strong ? 2 : 1);
-    if (bar && b >= 0){ const i = b / song.bpb; ctx.font = '700 11px sans-serif'; ctx.fillStyle = barSel.has(i) ? '#0b1220' : 'rgba(180,198,235,.75)'; ctx.textAlign = 'center'; ctx.fillText(String(i + 1), RUL / 2, y - 4); ctx.textAlign = 'left'; }
+    if (bar && b >= 0){ const i = b / song.bpb; ctx.font = '700 14px sans-serif'; ctx.fillStyle = barSel.has(i) ? '#0b1220' : '#dfe7fa'; ctx.textAlign = 'center'; ctx.fillText(String(i + 1), RUL / 2, y - 4); ctx.textAlign = 'left'; }
   }
   if (song.chords){
     const L = barLen() / song.chords.per; ctx.font = '700 12px sans-serif';
@@ -1353,7 +1355,12 @@ $('barsBtn').onclick = () => { barMode = !barMode; if (barMode) lineMode = false
 $('linesBtn').onclick = () => { lineMode = !lineMode; if (lineMode) barMode = false; refreshUI(); dirty = true; if (lineMode) toast('Drag the first bar line onto beat 1, then drag a later bar line onto its beat 1. Notes do not move.'); };
 $('bPlay').onclick = () => { const r = barRange(); if (r) playSpan(r.a, r.b); };
 $('bLoop').onclick = () => { const r = barRange(); if (!r) return; P.A = r.a; P.B = r.b; P.loop = true; seek(r.a); refreshUI(); toast('Looping bars ' + barsLabel(r.list)); };
-$('bRec').onclick = startReplace; $('bSelN').onclick = selectNotesInBars; $('bClear').onclick = () => { barSel.clear(); updStrips(); dirty = true; };
+$('bRec').onclick = startReplace;
+$('newLhBtn').onclick = () => {
+  if (PEND){ toast('Finish the orange notes first: “Use it” or “Cancel”'); return; }
+  if (barSel.size){ startReplace(); return; }
+  if (P.playing) stop(); barMode = true; lineMode = false; refreshUI(); dirty = true;
+}; $('bSelN').onclick = selectNotesInBars; $('bClear').onclick = () => { barSel.clear(); barMode = false; refreshUI(); dirty = true; };
 $('pListen').onclick = () => { if (PEND) playSpan(PEND.a, PEND.b); };
 $('pAlign').onclick = () => { sel.clear(); alignRH(); }; $('pFit').onclick = () => { sel.clear(); fitBars(); }; $('pHold').onclick = () => { sel.clear(); holdNext(); };
 $('pSnap').onclick = () => { sel = new Set(song.notes.filter(n => n.pend).map(n => n.id)); quantize(); };
