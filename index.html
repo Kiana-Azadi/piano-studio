@@ -42,6 +42,9 @@ input[type=range]{accent-color:var(--gold);width:120px}
 .res table{width:100%;border-collapse:collapse;font-size:13px;margin:8px 0}.res td{padding:3px 0;border-bottom:1px solid var(--line)}.res td:last-child{text-align:right;font-variant-numeric:tabular-nums}
 .res .row{display:flex;gap:8px;justify-content:flex-end;margin-top:10px}
 #lhDlg{max-width:760px;width:calc(100% - 24px)}
+.strip{position:absolute;left:44px;top:10px;right:10px;display:flex;flex-wrap:wrap;gap:6px;align-items:center;background:rgba(18,27,46,.95);border:1px solid var(--gold);border-radius:12px;padding:8px 10px;z-index:4;width:max-content;max-width:calc(100% - 54px)}
+.strip span{color:var(--ink);font-size:14px;margin-right:4px}
+.strip.pend{border-color:#ffa94d}
 #lyr{position:absolute;left:50%;top:10px;transform:translateX(-50%);width:min(900px,calc(100% - 120px));text-align:center;pointer-events:none;z-index:3}
 #lyr .cur{font-size:clamp(20px,2.8vw,34px);font-weight:700;color:#fff;text-shadow:0 2px 8px #000,0 0 2px #000;line-height:1.3;min-height:1.3em}
 #lyr .nxt{font-size:clamp(14px,1.8vw,20px);color:#9fb0d3;text-shadow:0 1px 4px #000;margin-top:4px;min-height:1.3em}
@@ -156,6 +159,25 @@ dialog td:first-child{white-space:nowrap;color:var(--gold)}
 <main id="stage">
   <canvas id="cv"></canvas>
   <div class="res hidden" id="res"></div>
+  <div class="strip hidden" id="barStrip">
+    <span id="barTxt"></span>
+    <button id="bPlay">▶ Play bars</button>
+    <button id="bLoop">Loop bars</button>
+    <button id="bRec" class="primary">● Play new left hand</button>
+    <button id="bSelN">Select notes</button>
+    <button id="bClear">✕</button>
+  </div>
+  <div class="strip pend hidden" id="pendStrip">
+    <span id="pendTxt"></span>
+    <button id="pListen">▶ Listen</button>
+    <button id="pAlign">Align to right hand</button>
+    <button id="pFit">Fit to bars</button>
+    <button id="pHold">Hold to next</button>
+    <button id="pSnap">Snap to grid</button>
+    <button id="pAgain">● Record again</button>
+    <button id="pCancel">Cancel</button>
+    <button id="pOk" class="primary">✓ Use it</button>
+  </div>
   <div id="lyr" class="hidden"><div class="cur" dir="auto"></div><div class="nxt" dir="auto"></div></div>
   <div id="syncBar" class="hidden">
     <div class="sline"><span id="syncNum"></span> <b id="syncTxt" dir="auto"></b></div>
@@ -174,6 +196,8 @@ dialog td:first-child{white-space:nowrap;color:var(--gold)}
   </div>
 </main>
 <div class="bar foot">
+  <button id="barsBtn" title="When on, drawing a box selects whole bars. You can also drag on the bar numbers at the left edge.">Select bars</button>
+  <button id="linesBtn" title="When on, drag bar lines to match the music: the first line moves all bars, any later line changes the tempo">Move bar lines</button>
   <button id="multiBtn" title="When on, taps add notes to the selection and dragging draws a selection box">Select many</button>
   <span id="sel">Click a note to select it. Double-click empty space to add one.</span>
   <div class="grp">
@@ -186,6 +210,9 @@ dialog td:first-child{white-space:nowrap;color:var(--gold)}
     <button id="later" title="Later (↑)">▲</button>
     <button id="earlier" title="Earlier (↓)">▼</button>
     <button id="quant" title="Line the notes up with the grid (Q)">Snap to grid</button>
+    <button id="alignBtn" title="Move the starts and ends of the selected notes onto the nearest right-hand notes">Align to right hand</button>
+    <button id="fitBtn" title="Stretch or squeeze the selected notes so they fill the selected bars exactly">Fit to bars</button>
+    <button id="holdBtn" title="Make each selected note last until the next one starts">Hold to next</button>
     <button id="copyBtn" title="Copy (Cmd+C)">Copy</button>
     <button id="pasteBtn" title="Paste at the keyboard line (Cmd+V)">Paste</button>
     <button id="delBtn" title="Delete (Delete key)">Delete</button>
@@ -284,6 +311,8 @@ dialog td:first-child{white-space:nowrap;color:var(--gold)}
     <tr><td>Cmd+A, C, V</td><td>Select all, copy, paste at the keyboard line.</td></tr>
     <tr><td>● Record</td><td>Counts in one bar, then records what you play into the hand chosen in “I play”. “Replace my hand” swaps out that hand’s notes where you played; “Add to song” keeps them.</td></tr>
     <tr><td>Left hand…</td><td>Builds a new left hand from the chords: root, octaves, block or broken chords, Alberti, waltz or a Persian 6/8 groove, each with an easy version.</td></tr>
+    <tr><td>Bars</td><td>Drag on the bar numbers at the left edge (or turn on “Select bars” and draw a box) to select bars. Shift/Ctrl-click or “Select many” adds or removes bars. Then “Play new left hand” records you over those bars; check the orange notes and press “Use it”.</td></tr>
+    <tr><td>Move bar lines</td><td>Drag the first bar line onto the first beat 1; drag a later bar line onto its beat 1 to fix the tempo. Notes don't move.</td></tr>
     <tr><td>Lyrics…</td><td>Paste the words one line per row, then “Time the lines” and tap as each line starts. The current line shows big above the notes. Lyrics are saved inside the .mid file.</td></tr>
     <tr><td>Cmd+S</td><td>Save. Your work is also kept automatically in this browser.</td></tr>
   </table>
@@ -324,6 +353,9 @@ function toast(msg){ const t = $('toast'); t.textContent = msg; t.classList.add(
 const beatLen = () => 60 / song.bpm;
 const unitLen = () => beatLen() * 4 / (song.den || 4);
 const barLen = () => unitLen() * song.bpb;
+const OFF = () => song.off || 0;
+const barT = i => OFF() + i * barLen();
+const barAt = t => Math.floor((t - OFF()) / barLen() + 1e-6);
 function nm(p){ const L = { solf:SF, sols:SS, letf:LF, lets:LS }[prefs.labels] || SF; return L[p % 12]; }
 function full(p){ return SF[p % 12] + (Math.floor(p/12) - 1) + ' (' + LF[p % 12] + (Math.floor(p/12) - 1) + ')'; }
 function fmt(t){ t = Math.max(0, t); return Math.floor(t/60) + ':' + String(Math.floor(t % 60)).padStart(2, '0'); }
@@ -331,9 +363,9 @@ function songEnd(){ let e = 0; for (const n of song.notes) e = Math.max(e, n.s +
 function sortNotes(){ song.notes.sort((a, b) => a.s - b.s || a.p - b.p); }
 
 /* ---------- undo ---------- */
-function snap(){ return JSON.stringify({ notes: song.notes, bpm: song.bpm, bpb: song.bpb, den: song.den, chords: song.chords || null, lyrics: song.lyrics || [] }); }
+function snap(){ return JSON.stringify({ notes: song.notes, bpm: song.bpm, bpb: song.bpb, den: song.den, chords: song.chords || null, lyrics: song.lyrics || [], off: song.off || 0 }); }
 function pushUndo(){ undoStack.push(snap()); if (undoStack.length > 300) undoStack.shift(); redoStack = []; }
-function restore(s){ const o = JSON.parse(s); song.notes = o.notes; song.bpm = o.bpm; song.bpb = o.bpb; song.den = o.den || 4; song.chords = o.chords || null; song.lyrics = o.lyrics || []; const ids = new Set(song.notes.map(n => n.id)); for (const id of [...sel]) if (!ids.has(id)) sel.delete(id); changed(); }
+function restore(s){ const o = JSON.parse(s); song.notes = o.notes; song.bpm = o.bpm; song.bpb = o.bpb; song.den = o.den || 4; song.chords = o.chords || null; song.lyrics = o.lyrics || []; song.off = o.off || 0; const ids = new Set(song.notes.map(n => n.id)); for (const id of [...sel]) if (!ids.has(id)) sel.delete(id); changed(); }
 function undo(){ if (!undoStack.length) return; redoStack.push(snap()); restore(undoStack.pop()); }
 function redo(){ if (!redoStack.length) return; undoStack.push(snap()); restore(redoStack.pop()); }
 function changed(){ sortNotes(); autosave(); syncPlayback(); refreshUI(); dirty = true; }
@@ -345,6 +377,7 @@ function setSong(s, handle){
   P.t = 0; P.A = P.B = null; P.loop = false;
   $('welcome').classList.add('hidden'); $('name').value = song.name;
   if (!song.lyrics) song.lyrics = []; lyrIdx = -2; renderLyrList();
+  for (const n of song.notes) delete n.pend; PEND = null; barSel.clear(); updStrips();
   layout(); changed();
 }
 function newSong(){ setSong({ name:'Untitled song', bpm:100, bpb:4, den:4, notes:[] }); toast('Empty song. Double-click to add notes.'); }
@@ -425,12 +458,13 @@ function trackB(events, name){
   return [0x4D,0x54,0x72,0x6B, L >>> 24 & 255, L >>> 16 & 255, L >>> 8 & 255, L & 255, ...body];
 }
 function buildMidi(){
+  const bl0 = barLen(), sh = OFF() ? ((bl0 - (OFF() % bl0)) % bl0) : 0;
   const PPQ = 480, us = Math.round(60e6 / song.bpm), tps = PPQ * song.bpm / 60;
   const den = Math.round(Math.log2(song.den || 4));
   const mev = [{ t:0, o:0, b:[0xFF,0x51,0x03, us >> 16 & 255, us >> 8 & 255, us & 255] }, { t:0, o:0, b:[0xFF,0x58,0x04, song.bpb, den, 24, 8] }];
-  for (const l of song.lyrics || []) if (l.t != null && l.text){ const tb = [...new TextEncoder().encode(l.text)]; mev.push({ t:Math.max(0, Math.round(l.t * tps)), o:1, b:[0xFF, 0x05, ...vlqB(tb.length), ...tb] }); }
+  for (const l of song.lyrics || []) if (l.t != null && l.text){ const tb = [...new TextEncoder().encode(l.text)]; mev.push({ t:Math.max(0, Math.round((l.t + sh) * tps)), o:1, b:[0xFF, 0x05, ...vlqB(tb.length), ...tb] }); }
   const meta = trackB(mev, 'Tempo');
-  const mk = (h, ch) => { const ev = [{ t:0, o:0, b:[0xC0 | ch, 0] }]; for (const n of song.notes.filter(n => n.h === h)){ const a = Math.round(n.s * tps), b = Math.max(a + 10, Math.round((n.s + n.d) * tps)); ev.push({ t:a, o:1, b:[0x90 | ch, n.p, n.v || 80] }, { t:b, o:0, b:[0x80 | ch, n.p, 0] }); } return ev; };
+  const mk = (h, ch) => { const ev = [{ t:0, o:0, b:[0xC0 | ch, 0] }]; for (const n of song.notes.filter(n => n.h === h)){ const a = Math.round((n.s + sh) * tps), b = Math.max(a + 10, Math.round((n.s + sh + n.d) * tps)); ev.push({ t:a, o:1, b:[0x90 | ch, n.p, n.v || 80] }, { t:b, o:0, b:[0x80 | ch, n.p, 0] }); } return ev; };
   const hdr = [0x4D,0x54,0x68,0x64,0,0,0,6,0,1,0,3, PPQ >> 8, PPQ & 255];
   return new Uint8Array([...hdr, ...meta, ...trackB(mk('R', 0), 'Right Hand'), ...trackB(mk('L', 1), 'Left Hand')]);
 }
@@ -513,6 +547,7 @@ function startRec(){
 function finishRec(){
   for (const p of [...REC.open.keys()]) closeRec(p);
   REC.on = false; $('recBtn').classList.remove('on'); $('recBtn').textContent = '● Record';
+  if (REC.replace){ finishReplace(P.t); return; }
   const end = Math.max(P.t, REC.from);
   if (!REC.notes.length){ toast('Nothing was recorded'); P.t = REC.from; syncPlayback(); return; }
   pushUndo();
@@ -559,8 +594,85 @@ function showResults(){
   row.append(close, again); el.append(h3, big, note, tb, tip, row); el.classList.remove('hidden');
 }
 
+/* ---------- bars, replacing the left hand by playing ---------- */
+function barRange(){ const b = [...barSel].sort((x, y) => x - y); return b.length ? { first:b[0], last:b[b.length - 1], a:barT(b[0]), b:barT(b[b.length - 1] + 1), list:b } : null; }
+const inBars = t => barSel.has(barAt(t + 1e-4));
+function barsLabel(list){
+  const parts = []; let st = list[0], pv = list[0];
+  for (const x of list.slice(1).concat([null])){ if (x === pv + 1){ pv = x; continue; } parts.push(st === pv ? String(st + 1) : (st + 1) + '–' + (pv + 1)); st = pv = x; }
+  return parts.join(', ');
+}
+function updStrips(){
+  const r = barRange(), bs = $('barStrip'), ps = $('pendStrip');
+  if (!bs) return;
+  ps.classList.toggle('hidden', !PEND);
+  bs.classList.toggle('hidden', !r || !!PEND);
+  if (r) $('barTxt').textContent = (r.list.length === 1 ? 'Bar ' : 'Bars ') + barsLabel(r.list) + ' selected';
+  if (PEND){ const n = song.notes.filter(x => x.pend).length; $('pendTxt').textContent = 'New left hand for bars ' + barsLabel(PEND.bars) + ': ' + n + ' notes (orange). Edit them, then'; }
+}
+function startReplace(){
+  const r = barRange(); if (!r){ toast('Select the bars first'); return; }
+  if (PEND) cancelPend(true);
+  REC.replace = { bars:[...r.list], a:r.a, b:r.b, prev:{ hand:prefs.hand, other:prefs.other, mode:prefs.mode } };
+  prefs.hand = 'L'; prefs.other = 'play'; prefs.mode = 'along';
+  if (P.playing) stop();
+  P.t = r.a; startRec();
+  toast('Count-in, then play your left hand. It stops by itself after bar ' + (r.last + 1) + '.');
+}
+function finishReplace(end){
+  const R = REC.replace; REC.replace = null;
+  prefs.hand = R.prev.hand; prefs.other = R.prev.other; prefs.mode = R.prev.mode; $('hand').value = prefs.hand; $('other').value = prefs.other; $('mode').value = prefs.mode;
+  const bars = new Set(R.bars), took = REC.notes.filter(n => bars.has(barAt(n.s + .15)));
+  if (!took.length){ toast('No notes were played in those bars'); P.t = R.a; syncPlayback(); return; }
+  pushUndo();
+  const stash = song.notes.filter(n => n.h === 'L' && bars.has(barAt(n.s + 1e-4)));
+  song.notes = song.notes.filter(n => !stash.includes(n));
+  sel.clear();
+  for (const r of took){ const s0 = Math.max(barT(barAt(r.s + .15)), r.s); const n = { id:nextId++, p:r.p, s:s0, d:r.d, v:r.v, h:'L', pend:true }; song.notes.push(n); sel.add(n.id); }
+  PEND = { bars:R.bars, a:R.a, b:R.b, stash };
+  P.t = R.a; changed(); updStrips();
+  toast('Check the orange notes. Use “Listen”, fix them, then “Use it”.');
+}
+function cancelPend(quiet){
+  if (!PEND) return;
+  song.notes = song.notes.filter(n => !n.pend).concat(PEND.stash); PEND = null; sel.clear(); changed(); updStrips();
+  if (!quiet) toast('Kept the old left hand');
+}
+function approvePend(){ if (!PEND) return; for (const n of song.notes) delete n.pend; PEND = null; sel.clear(); changed(); updStrips(); toast('New left hand saved. Undo brings the old one back.'); }
+function playSpan(a, b){ if (P.playing) stop(); const m = prefs.mode; prefs.mode = 'listen'; $('mode').value = 'listen'; P.stopAt = b; P.restoreMode = m; seek(Math.max(0, a - .05)); play(); }
+const targets = () => { const s = song.notes.filter(n => sel.has(n.id)); return s.length ? s : song.notes.filter(n => n.pend); };
+function editT(fn, msg){ const s = targets(); if (!s.length){ toast('Select some notes first'); return; } pushUndo(); fn(s); changed(); if (msg) toast(msg); }
+function alignRH(){
+  editT(s => {
+    const ids = new Set(s.map(n => n.id)), marks = [];
+    for (const n of song.notes) if (!ids.has(n.id) && n.h === 'R'){ marks.push(n.s, n.s + n.d); }
+    marks.sort((a, b) => a - b); const tol = beatLen() * .35;
+    const near = t => { let best = null, bd = tol; for (const m of marks){ const d = Math.abs(m - t); if (d < bd){ bd = d; best = m; } if (m > t + tol) break; } return best; };
+    for (const n of s){ const a = near(n.s), e0 = n.s + n.d, b = near(e0); const ns = a != null ? a : n.s, ne = b != null && b > ns + .05 ? b : e0; n.s = ns; n.d = Math.max(.05, ne - ns); }
+  }, 'Lined up with the right hand');
+}
+function fitBars(){
+  const s0 = targets(); if (!s0.length){ toast('Select some notes first'); return; }
+  let r = barRange();
+  if (!r){ const lo = barAt(Math.min(...s0.map(n => n.s)) + .05), hi = barAt(Math.max(...s0.map(n => n.s + n.d)) - .05); r = { a:barT(lo), b:barT(hi + 1) }; }
+  else if (PEND && !sel.size) r = { a:PEND.a, b:PEND.b };
+  editT(s => {
+    const lo = Math.min(...s.map(n => n.s)), hi = Math.max(...s.map(n => n.s + n.d)), k = (r.b - r.a) / Math.max(.05, hi - lo);
+    for (const n of s){ n.s = r.a + (n.s - lo) * k; n.d = Math.max(.05, n.d * k); }
+  }, 'Fitted to the bars');
+}
+function holdNext(){
+  editT(s => {
+    const starts = [...new Set(s.map(n => +n.s.toFixed(3)))].sort((a, b) => a - b);
+    for (const n of s){ const nx = starts.find(t => t > n.s + .02); const end = nx != null ? nx : barT(barAt(n.s) + 1); n.d = Math.max(.05, end - n.s - .01); }
+  }, 'Each note now lasts until the next one');
+}
+function selectNotesInBars(){ sel = new Set(song.notes.filter(n => visible(n) && inBars(n.s)).map(n => n.id)); refreshUI(); dirty = true; }
+function setBarSelDrag(i){ const d = drag, lo = Math.min(d.i0, i), hi = Math.max(d.i0, i); barSel.clear(); for (const x of d.base) barSel.add(x); for (let k = Math.max(0, lo); k <= hi; k++){ if (d.remove) barSel.delete(k); else barSel.add(k); } updStrips(); dirty = true; }
+
 /* ---------- lyrics ---------- */
-let lyrIdx = -2; const SYNC = { on:false, i:0, mode:null };
+let lyrIdx = -2;
+const RUL = 34, barSel = new Set(); let PEND = null, lineMode = false, barMode = false; const SYNC = { on:false, i:0, mode:null };
 function curLyric(t){ let k = -1; const L = song.lyrics || []; for (let i = 0; i < L.length; i++){ if (L[i].t != null && L[i].t <= t + .05) k = i; } return k; }
 function updLyrics(){
   const L = song.lyrics || [], box = $('lyr');
@@ -641,7 +753,7 @@ async function importLrc(f){
 const QUAL = { '':[0,4,7], 'm':[0,3,7], '7':[0,4,7,10], 'dim':[0,3,6] };
 const QNAME = { '':'', 'm':' m', '7':'7', 'dim':' dim' };
 const chordName = c => SF[c.root] + QNAME[c.q];
-function segs(per){ const L = barLen() / per, end = songEnd(), out = []; for (let i = 0; i * L < end - 1e-6; i++) out.push({ s:i * L, e:(i + 1) * L }); return out; }
+function segs(per){ const L = barLen() / per, end = songEnd(), o = OFF(), out = []; for (let i = 0; o + i * L < end - 1e-6; i++) out.push({ s:o + i * L, e:o + (i + 1) * L }); return out; }
 function detectChord(a, b, prev){
   const w = new Array(12).fill(0); let low = 999, tot = 0;
   for (const n of song.notes){
@@ -854,7 +966,7 @@ function play(){
   audio(); ac.resume(); $('res').classList.add('hidden');
   if (!REC.on && P.t >= songEnd() - .05) P.t = P.loop && P.A != null ? P.A : 0;
   P.playing = true; P.last = performance.now(); P.hits = P.miss = P.wrong = 0; P.hitIds.clear(); P.judged.clear(); P.offs = []; P.from = P.t; P.real0 = performance.now(); updScore();
-  P.lastUnit = Math.floor(P.t / unitLen() + 1e-6);
+  P.lastUnit = Math.floor((P.t - OFF()) / unitLen() + 1e-6);
   syncPlayback(); if (prefs.mode === 'wait') buildGroups();
   $('playBtn').textContent = '❚❚ Pause';
 }
@@ -865,6 +977,8 @@ function stop(){
   else if (was && practising() && (P.hits + P.miss + P.wrong) > 0) showResults();
   for (const v of voices.splice(0)) v && v.stop();
   if (midiOut || bleChar) sendOut([0xB0, 123, 0], 0);
+  if (P.restoreMode){ prefs.mode = P.restoreMode; $('mode').value = prefs.mode; P.restoreMode = null; }
+  P.stopAt = null;
   $('playBtn').textContent = '▶ Play'; dirty = true;
 }
 function seek(t){ P.t = clamp(t, -barLen() - 1, songEnd() + 2); syncPlayback(); if (P.playing && prefs.mode === 'wait') buildGroups(); dirty = true; }
@@ -887,9 +1001,11 @@ function tick(now){
     if (prefs.mode === 'along' && !REC.on){
       for (let i = P.ptr - 1; i >= 0 && i >= P.ptr - 60; i--){ const n = song.notes[i]; if (n.s < nt - .35 && mine(n) && !P.hitIds.has(n.id) && !P.judged.has(n.id) && n.s >= nt - 2){ P.judged.add(n.id); P.miss++; updScore(); } }
     }
-    const u = Math.floor(nt / unitLen() + 1e-6);
+    const u = Math.floor((nt - OFF()) / unitLen() + 1e-6);
     if (u !== P.lastUnit){ P.lastUnit = u; if ((prefs.metro || (REC.on && nt < REC.from)) && u >= -song.bpb) click(((u % song.bpb) + song.bpb) % song.bpb === 0); }
     P.t = nt;
+    if (REC.on && REC.replace && P.t >= REC.replace.b + .25) stop();
+    else if (P.stopAt != null && P.t >= P.stopAt){ stop(); }
     if (P.t > songEnd() + 1 && !REC.on) { stop(); }
     dirty = true;
   }
@@ -898,7 +1014,7 @@ function tick(now){
   requestAnimationFrame(tick);
 }
 function updTime(){
-  $('timeTxt').textContent = (P.t < 0 ? '−' + fmt(-P.t) : fmt(P.t)) + ' / ' + fmt(songEnd()) + ' · bar ' + (Math.floor(Math.max(0, P.t) / barLen() + 1e-6) + 1);
+  $('timeTxt').textContent = (P.t < 0 ? '−' + fmt(-P.t) : fmt(P.t)) + ' / ' + fmt(songEnd()) + ' · bar ' + Math.max(1, barAt(P.t) + 1);
   const s = $('seek'); s.max = Math.max(1, songEnd()).toFixed(2); if (document.activeElement !== s) s.value = P.t;
 }
 
@@ -959,18 +1075,22 @@ function draw(){
   // bar lines
   const bl = unitLen(), t0 = T(ROLL), t1 = T(0), showBeats = bl * prefs.pps > 22;
   ctx.font = '11px sans-serif';
-  for (let b = Math.max(0, Math.floor(t0 / bl)); b * bl <= t1; b++){
-    const y = Math.round(Y(b * bl)) + .5, bar = b % song.bpb === 0;
+  // selected bars
+  if (barSel.size){ for (const i of barSel){ const ya = Y(barT(i)), yb = Y(barT(i + 1)); if (ya < 0 || yb > ROLL) continue; ctx.fillStyle = 'rgba(245,196,81,.10)'; ctx.fillRect(0, yb, W, ya - yb); ctx.fillStyle = 'rgba(245,196,81,.75)'; ctx.fillRect(0, yb, RUL, ya - yb); } }
+  ctx.fillStyle = 'rgba(5,9,18,.55)'; ctx.fillRect(0, 0, RUL, ROLL);
+  for (let b = Math.floor((t0 - OFF()) / bl); OFF() + b * bl <= t1; b++){
+    const y = Math.round(Y(OFF() + b * bl)) + .5, bar = ((b % song.bpb) + song.bpb) % song.bpb === 0;
     if (!bar && !showBeats) continue;
-    ctx.fillStyle = bar ? 'rgba(160,180,225,.28)' : 'rgba(160,180,225,.08)'; ctx.fillRect(0, y, W, 1);
-    if (bar){ ctx.fillStyle = 'rgba(180,198,235,.55)'; ctx.fillText(String(b / song.bpb + 1), 4, y - 3); }
+    const strong = lineMode && bar;
+    ctx.fillStyle = strong ? 'rgba(245,196,81,.8)' : bar ? 'rgba(160,180,225,.28)' : 'rgba(160,180,225,.08)'; ctx.fillRect(0, y - (strong ? 1 : 0), W, strong ? 2 : 1);
+    if (bar && b >= 0){ const i = b / song.bpb; ctx.font = '700 11px sans-serif'; ctx.fillStyle = barSel.has(i) ? '#0b1220' : 'rgba(180,198,235,.75)'; ctx.textAlign = 'center'; ctx.fillText(String(i + 1), RUL / 2, y - 4); ctx.textAlign = 'left'; }
   }
   if (song.chords){
     const L = barLen() / song.chords.per; ctx.font = '700 12px sans-serif';
-    for (let i = Math.max(0, Math.floor(t0 / L)); i * L <= t1 && i < song.chords.list.length; i++){
-      const y = Y(i * L), c = song.chords.list[i]; if (c.keep) continue; const tx = chordName(c);
-      ctx.fillStyle = 'rgba(11,18,32,.75)'; const tw = ctx.measureText(tx).width; ctx.fillRect(30, y - 18, tw + 10, 16);
-      ctx.fillStyle = '#f5c451'; ctx.fillText(tx, 35, y - 6);
+    for (let i = Math.max(0, Math.floor((t0 - OFF()) / L)); OFF() + i * L <= t1 && i < song.chords.list.length; i++){
+      const y = Y(OFF() + i * L), c = song.chords.list[i]; if (c.keep) continue; const tx = chordName(c);
+      ctx.fillStyle = 'rgba(11,18,32,.75)'; const tw = ctx.measureText(tx).width; ctx.fillRect(RUL + 4, y - 18, tw + 10, 16);
+      ctx.fillStyle = '#f5c451'; ctx.fillText(tx, RUL + 9, y - 6);
     }
   }
   if (song.lyrics && song.lyrics.length){
@@ -987,7 +1107,7 @@ function draw(){
     const active = P.t >= n.s && P.t < n.s + n.d;
     ctx.globalAlpha = other ? .45 : 1;
     rr(r.x, r.y, r.w, r.h, Math.min(5, r.w / 3));
-    ctx.fillStyle = active ? LIT[n.h] : COL[n.h]; ctx.fill();
+    ctx.fillStyle = n.pend ? (active ? '#ffe0bf' : '#ffa94d') : active ? LIT[n.h] : COL[n.h]; ctx.fill();
     if (!active){ ctx.fillStyle = COLD[n.h]; ctx.fillRect(r.x, r.y + r.h - Math.min(3, r.h / 3), r.w, Math.min(3, r.h / 3)); }
     if (P.hitIds.has(n.id)){ ctx.strokeStyle = '#fff'; ctx.lineWidth = 1.5; ctx.stroke(); }
     else if (P.judged.has(n.id)){ ctx.strokeStyle = '#ff6b6b'; ctx.lineWidth = 2; ctx.stroke(); }
@@ -1050,12 +1170,12 @@ function hit(x, y, touch){
   return best;
 }
 const gridStep = alt => { const on = prefs.snap !== '0'; const use = alt ? !on : on; return use ? beatLen() * (+prefs.snap || .25) : 0; };
-const snapT = (t, st) => st ? Math.round(t / st) * st : t;
+const snapT = (t, st) => st ? OFF() + Math.round((t - OFF()) / st) * st : t;
 const keyPtr = new Map(), touches = new Map(); let pinch = null, lastTap = null, multi = false;
 function addNoteAt(x, y, alt){
   pushUndo();
   const st = gridStep(alt) || beatLen() * .25, p = keyAtX(x);
-  const n = { id:nextId++, p, s:Math.max(0, Math.floor(T(y) / st) * st), d:lastLen || beatLen(), v:80, h: p >= 60 ? 'R' : 'L' };
+  const n = { id:nextId++, p, s:Math.max(0, OFF() + Math.floor((T(y) - OFF()) / st) * st), d:lastLen || beatLen(), v:80, h: p >= 60 ? 'R' : 'L' };
   song.notes.push(n); sel.clear(); sel.add(n.id); voice(p, .5, .5); changed();
 }
 cv.addEventListener('pointerdown', e => {
@@ -1069,7 +1189,19 @@ cv.addEventListener('pointerdown', e => {
       drag = null; const [a, b] = [...touches.values()]; pinch = { d:Math.abs(a.y - b.y) + Math.abs(a.x - b.x) * .3 || 1, pps:prefs.pps }; return;
     }
   }
-  const h = hit(x, y, touch);
+  const h = (barMode || lineMode) ? null : hit(x, y, touch);
+  if (lineMode){
+    const k = Math.round((T(y) - OFF()) / barLen());
+    if (Math.abs(Y(barT(k)) - y) < (touch ? 22 : 12) && k >= 0){ pushUndo(); drag = { kind:'line', k, moved:true }; cv.setPointerCapture(e.pointerId); }
+    else if (touch){ drag = { kind:'pan', y0:y, t0:P.t }; cv.setPointerCapture(e.pointerId); }
+    return;
+  }
+  if (!h && (x < RUL || barMode)){
+    const i = barAt(T(y)); if (i < 0) return;
+    const add = e.shiftKey || e.metaKey || e.ctrlKey || multi;
+    drag = { kind:'bars', i0:i, base:add ? new Set(barSel) : new Set(), remove:add && barSel.has(i), y0:y };
+    setBarSelDrag(i); cv.setPointerCapture(e.pointerId); return;
+  }
   if (!h && !multi){ // double-tap / double-click on empty space adds a note
     const now = performance.now();
     if (lastTap && now - lastTap.t < 400 && Math.hypot(x - lastTap.x, y - lastTap.y) < 25){ lastTap = null; addNoteAt(x, y, e.altKey); return; }
@@ -1100,6 +1232,15 @@ cv.addEventListener('pointermove', e => {
   if (touches.has(e.pointerId)) touches.set(e.pointerId, { x, y });
   if (pinch && touches.size >= 2){ const [a, b] = [...touches.values()]; const d = Math.abs(a.y - b.y) + Math.abs(a.x - b.x) * .3 || 1; prefs.pps = clamp(pinch.pps * d / pinch.d, 30, 900); dirty = true; return; }
   if (drag && drag.kind === 'pan'){ seek(drag.t0 + (y - drag.y0) / prefs.pps); return; }
+  if (drag && drag.kind === 'bars'){ drag.y = y; setBarSelDrag(barAt(T(y))); return; }
+  if (drag && drag.kind === 'line'){
+    const t = T(y);
+    if (drag.k === 0) song.off = Math.max(0, t);
+    else if (t - OFF() > .2){ const per = (t - OFF()) / drag.k; song.bpm = Math.round(60 * (4 / (song.den || 4)) * song.bpb / per * 100) / 100; }
+    $('bpm').value = song.bpm; dirty = true; return;
+  }
+  if (!drag && (barMode || lineMode)){ cv.style.cursor = lineMode ? 'row-resize' : 'cell'; return; }
+  if (!drag && x < RUL && y < ROLL && !hit(x, y)){ cv.style.cursor = 'cell'; return; }
   if (!drag){ const h = y < ROLL ? hit(x, y) : null; cv.style.cursor = !h ? (y >= ROLL ? 'pointer' : 'crosshair') : h.edge === 'move' ? 'grab' : 'ns-resize'; return; }
   if (drag.kind === 'box'){
     drag.x = x; drag.y = y; sel = new Set(drag.base);
@@ -1132,7 +1273,8 @@ function ptrEnd(e){
   if (keyPtr.has(e.pointerId)){ userOff(keyPtr.get(e.pointerId)); keyPtr.delete(e.pointerId); return; }
   touches.delete(e.pointerId);
   if (pinch){ if (touches.size < 2){ pinch = null; savePrefs(); } drag = null; return; }
-  if (drag && drag.moved && drag.kind !== 'pan' && drag.kind !== 'box') changed();
+  if (drag && drag.kind === 'line'){ song.chords = null; changed(); toast('Bar lines moved. Tempo ' + song.bpm + ', bar 1 at ' + OFF().toFixed(2) + ' s'); drag = null; return; }
+  if (drag && drag.moved && drag.kind !== 'pan' && drag.kind !== 'box' && drag.kind !== 'bars') changed();
   drag = null; refreshUI(); dirty = true;
 }
 cv.addEventListener('pointerup', ptrEnd);
@@ -1153,14 +1295,14 @@ function edit(fn){ const s = selected(); if (!s.length) return; pushUndo(); fn(s
 function setHand(h){ edit(s => s.forEach(n => n.h = h)); }
 function transpose(k){ edit(s => { if (s.some(n => n.p + k < 21 || n.p + k > 108)) return; s.forEach(n => n.p += k); if (s.length === 1) voice(s[0].p, .4, .5); }); }
 function nudge(dir){ const st = gridStep(false) || .02; edit(s => { if (dir < 0 && s.some(n => n.s - st < -1e-6)) return; s.forEach(n => n.s += dir * st); }); }
-function quantize(){ const st = gridStep(false) || beatLen() * .25; edit(s => s.forEach(n => { const a = Math.round(n.s / st) * st, b = Math.max(a + st, Math.round((n.s + n.d) / st) * st); n.s = a; n.d = b - a; })); toast('Snapped to the ' + (prefs.snap === '0' ? '¼ beat' : $('snap').selectedOptions[0].textContent) + ' grid'); }
+function quantize(){ const st = gridStep(false) || beatLen() * .25; edit(s => s.forEach(n => { const a = Math.max(0, snapT(n.s, st)), b = Math.max(a + st, snapT(n.s + n.d, st)); n.s = a; n.d = b - a; })); toast('Snapped to the ' + (prefs.snap === '0' ? '¼ beat' : $('snap').selectedOptions[0].textContent) + ' grid'); }
 function del(){ edit(s => { song.notes = song.notes.filter(n => !sel.has(n.id)); sel.clear(); }); }
 function copy(){ const s = selected(); if (!s.length) return; const m = Math.min(...s.map(n => n.s)); clip = s.map(n => ({ ...n, s:n.s - m })); toast(s.length + ' notes copied'); }
 function paste(){ if (!clip) return; pushUndo(); sel.clear(); for (const c of clip){ const n = { ...c, id:nextId++, s:Math.max(0, P.t) + c.s }; song.notes.push(n); sel.add(n.id); } changed(); }
 
 function refreshUI(){
   const s = selected(), has = s.length > 0;
-  for (const id of ['toR','toL','tDown','tUp','oDown','oUp','quant','delBtn','later','earlier','copyBtn']) $(id).disabled = !has;
+  for (const id of ['toR','toL','tDown','tUp','oDown','oUp','quant','delBtn','later','earlier','copyBtn','alignBtn','fitBtn','holdBtn']) $(id).disabled = !has;
   $('undoBtn').disabled = !undoStack.length; $('redoBtn').disabled = !redoStack.length;
   const el = $('sel');
   if (!has) el.textContent = song.notes.length ? song.notes.length + ' notes. Click a note to select it, double-click empty space to add one.' : 'Double-click empty space to add a note.';
@@ -1168,11 +1310,11 @@ function refreshUI(){
     const n = s[0], b = n.s / beatLen(); lastLen = n.d;
     el.innerHTML = '';
     const B = document.createElement('b'); B.textContent = full(n.p);
-    const u = n.s / unitLen();
+    const u = (n.s - OFF()) / unitLen();
     el.append(B, document.createTextNode(' · bar ' + (Math.floor(u / song.bpb + 1e-6) + 1) + ', beat ' + ((u % song.bpb) + 1).toFixed(2) + ' · ' + (n.d / beatLen()).toFixed(2) + ' beats · ' + (n.h === 'R' ? 'right' : 'left') + ' hand'));
   } else { const r = s.filter(n => n.h === 'R').length; el.textContent = s.length + ' notes selected (' + r + ' right, ' + (s.length - r) + ' left)'; }
   $('bpm').value = song.bpm; setTsig();
-  $('pasteBtn').disabled = !clip; $('multiBtn').classList.toggle('on', multi);
+  $('pasteBtn').disabled = !clip; $('multiBtn').classList.toggle('on', multi); $('barsBtn').classList.toggle('on', barMode); $('linesBtn').classList.toggle('on', lineMode); updStrips();
   $('loopBtn').classList.toggle('on', P.loop); $('aBtn').classList.toggle('on', P.A != null); $('bBtn').classList.toggle('on', P.B != null);
 }
 
@@ -1205,7 +1347,18 @@ $('syncUndo').onclick = syncBack; $('syncStop').onclick = () => { syncEnd(); sto
 $('lhBtn').onclick = openLH; $('lhClose').onclick = () => $('lhDlg').close(); $('lhApply').onclick = applyLH;
 $('lhDetect').onclick = () => { detectAll(+$('lhPer').value); renderChordGrid(); autosave(); dirty = true; };
 $('lhPer').onchange = () => { detectAll(+$('lhPer').value); renderChordGrid(); autosave(); dirty = true; };
-$('quant').onclick = quantize; $('later').onclick = () => nudge(1); $('earlier').onclick = () => nudge(-1);
+$('quant').onclick = quantize;
+$('alignBtn').onclick = alignRH; $('fitBtn').onclick = fitBars; $('holdBtn').onclick = holdNext;
+$('barsBtn').onclick = () => { barMode = !barMode; if (barMode) lineMode = false; refreshUI(); dirty = true; if (barMode) toast('Draw over bars to select them. Shift/Ctrl (or Select many) adds or removes.'); };
+$('linesBtn').onclick = () => { lineMode = !lineMode; if (lineMode) barMode = false; refreshUI(); dirty = true; if (lineMode) toast('Drag the first bar line onto beat 1, then drag a later bar line onto its beat 1. Notes do not move.'); };
+$('bPlay').onclick = () => { const r = barRange(); if (r) playSpan(r.a, r.b); };
+$('bLoop').onclick = () => { const r = barRange(); if (!r) return; P.A = r.a; P.B = r.b; P.loop = true; seek(r.a); refreshUI(); toast('Looping bars ' + barsLabel(r.list)); };
+$('bRec').onclick = startReplace; $('bSelN').onclick = selectNotesInBars; $('bClear').onclick = () => { barSel.clear(); updStrips(); dirty = true; };
+$('pListen').onclick = () => { if (PEND) playSpan(PEND.a, PEND.b); };
+$('pAlign').onclick = () => { sel.clear(); alignRH(); }; $('pFit').onclick = () => { sel.clear(); fitBars(); }; $('pHold').onclick = () => { sel.clear(); holdNext(); };
+$('pSnap').onclick = () => { sel = new Set(song.notes.filter(n => n.pend).map(n => n.id)); quantize(); };
+$('pAgain').onclick = () => { if (!PEND) return; const bars = PEND.bars; cancelPend(true); barSel.clear(); for (const b of bars) barSel.add(b); startReplace(); };
+$('pCancel').onclick = () => cancelPend(false); $('pOk').onclick = approvePend; $('later').onclick = () => nudge(1); $('earlier').onclick = () => nudge(-1);
 $('copyBtn').onclick = () => { copy(); refreshUI(); }; $('pasteBtn').onclick = paste; $('multiBtn').onclick = () => { multi = !multi; refreshUI(); }; $('delBtn').onclick = del;
 $('zIn').onclick = () => { prefs.pps = clamp(prefs.pps * 1.25, 30, 900); savePrefs(); dirty = true; };
 $('zOut').onclick = () => { prefs.pps = clamp(prefs.pps / 1.25, 30, 900); savePrefs(); dirty = true; };
@@ -1238,7 +1391,7 @@ addEventListener('keydown', e => {
   else if (mod && k.toLowerCase() === 'c'){ copy(); }
   else if (mod && k.toLowerCase() === 'v'){ paste(); }
   else if (k === 'Delete' || k === 'Backspace'){ e.preventDefault(); del(); }
-  else if (k === 'Escape'){ sel.clear(); refreshUI(); dirty = true; }
+  else if (k === 'Escape'){ sel.clear(); barSel.clear(); barMode = lineMode = false; refreshUI(); dirty = true; }
   else if (k === 'ArrowLeft'){ e.preventDefault(); transpose(e.shiftKey ? -12 : -1); }
   else if (k === 'ArrowRight'){ e.preventDefault(); transpose(e.shiftKey ? 12 : 1); }
   else if (k === 'ArrowUp'){ e.preventDefault(); nudge(1); }
@@ -1262,7 +1415,7 @@ else { layout(); refreshUI(); }
 updPianoBtn();
 // reconnect the piano without asking if Chrome already allowed it
 if (navigator.permissions) navigator.permissions.query({ name:'midi' }).then(s => { if (s.state === 'granted') connectMidi(true); }).catch(() => {});
-window.__ps = { SYNC, syncStart, syncTap, useLines, importLrc, curLyric, REC, startRec, detectAll, applyLH, openLH, lhGen, segs, rect, roll: () => ROLL, song: () => song, P, prefs, parseMidi, buildMidi, userOn, userOff, play, stop, seek, sel: () => sel };
+window.__ps = { barSel, startReplace, approvePend, cancelPend, alignRH, fitBars, holdNext, pend: () => PEND, barT, barAt, SYNC, syncStart, syncTap, useLines, importLrc, curLyric, REC, startRec, detectAll, applyLH, openLH, lhGen, segs, rect, roll: () => ROLL, song: () => song, P, prefs, parseMidi, buildMidi, userOn, userOff, play, stop, seek, sel: () => sel };
 requestAnimationFrame(tick);
 }
 </script>
