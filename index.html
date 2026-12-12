@@ -216,6 +216,7 @@ dialog td:first-child{white-space:nowrap;color:var(--gold)}
     <button id="holdBtn" title="Make each selected note last until the next one starts">Hold to next</button>
     <button id="copyBtn" title="Copy (Cmd+C)">Copy</button>
     <button id="pasteBtn" title="Paste at the keyboard line (Cmd+V)">Paste</button>
+    <button id="muteBtn" title="Silence the selected notes without deleting them, to hear the song without them (M). Press again to turn them back on.">Mute</button>
     <button id="delBtn" title="Delete (Delete key)">Delete</button>
   </div>
   <span style="flex:1"></span>
@@ -304,6 +305,7 @@ dialog td:first-child{white-space:nowrap;color:var(--gold)}
     <tr><td>On a tablet</td><td>Drag empty space to scroll, pinch to zoom, tap “Select many” to pick several notes or draw a box. Tap and drag a note to move it.</td></tr>
     <tr><td>Bluetooth</td><td>If your Bluetooth MIDI app is already connected, “Connect piano” finds the piano. Otherwise close that app and use the Bluetooth button.</td></tr>
     <tr><td>Delete</td><td>Remove the selected notes.</td></tr>
+    <tr><td>Mute (M)</td><td>Silence the selected notes without deleting them. They show dashed; press again to turn them back on. Muted notes are left out of saved .mid files.</td></tr>
     <tr><td>R / L</td><td>Move the selected notes to the right / left hand.</td></tr>
     <tr><td>← →</td><td>Semitone down / up (Shift: octave).</td></tr>
     <tr><td>↑ ↓</td><td>Nudge later / earlier (one grid step, or 20 ms when the grid is off).</td></tr>
@@ -466,13 +468,14 @@ function buildMidi(){
   const mev = [{ t:0, o:0, b:[0xFF,0x51,0x03, us >> 16 & 255, us >> 8 & 255, us & 255] }, { t:0, o:0, b:[0xFF,0x58,0x04, song.bpb, den, 24, 8] }];
   for (const l of song.lyrics || []) if (l.t != null && l.text){ const tb = [...new TextEncoder().encode(l.text)]; mev.push({ t:Math.max(0, Math.round((l.t + sh) * tps)), o:1, b:[0xFF, 0x05, ...vlqB(tb.length), ...tb] }); }
   const meta = trackB(mev, 'Tempo');
-  const mk = (h, ch) => { const ev = [{ t:0, o:0, b:[0xC0 | ch, 0] }]; for (const n of song.notes.filter(n => n.h === h)){ const a = Math.round((n.s + sh) * tps), b = Math.max(a + 10, Math.round((n.s + sh + n.d) * tps)); ev.push({ t:a, o:1, b:[0x90 | ch, n.p, n.v || 80] }, { t:b, o:0, b:[0x80 | ch, n.p, 0] }); } return ev; };
+  const mk = (h, ch) => { const ev = [{ t:0, o:0, b:[0xC0 | ch, 0] }]; for (const n of song.notes.filter(n => n.h === h && !n.off)){ const a = Math.round((n.s + sh) * tps), b = Math.max(a + 10, Math.round((n.s + sh + n.d) * tps)); ev.push({ t:a, o:1, b:[0x90 | ch, n.p, n.v || 80] }, { t:b, o:0, b:[0x80 | ch, n.p, 0] }); } return ev; };
   const hdr = [0x4D,0x54,0x68,0x64,0,0,0,6,0,1,0,3, PPQ >> 8, PPQ & 255];
   return new Uint8Array([...hdr, ...meta, ...trackB(mk('R', 0), 'Right Hand'), ...trackB(mk('L', 1), 'Left Hand')]);
 }
 const safeName = () => (song.name.trim() || 'song').replace(/[\\/:*?"<>|]/g, '');
 async function save(asNew){
-  const data = buildMidi();
+  const data = buildMidi(), offN = song.notes.filter(n => n.off).length;
+  if (offN) setTimeout(() => toast(offN + ' muted notes were left out of the saved file (they stay here, muted)'), 2700);
   try {
     if (!asNew && fileHandle){
       const w = await fileHandle.createWritable(); await w.write(data); await w.close();
@@ -773,7 +776,7 @@ function detectChord(a, b, prev){
   const w = new Array(12).fill(0); let low = 999, tot = 0;
   for (const n of song.notes){
     if (n.s >= b) break;
-    const ov = Math.min(b, n.s + n.d) - Math.max(a, n.s); if (ov <= 0) continue;
+    const ov = Math.min(b, n.s + n.d) - Math.max(a, n.s); if (ov <= 0 || n.off) continue;
     const x = ov * (n.h === 'L' ? 1.5 : 1) * (n.s >= a - .02 && n.s < a + (b - a) * .25 ? 1.3 : 1);
     w[n.p % 12] += x; tot += x; if (n.h === 'L' || low === 999) low = Math.min(low, n.p);
   }
@@ -954,7 +957,7 @@ function judge(p){
   }
   for (const n of song.notes){
     if (n.s > P.t + tol) break;
-    if (n.p === p && mine(n) && !P.hitIds.has(n.id) && !P.judged.has(n.id) && Math.abs(n.s - P.t) <= tol){ P.hitIds.add(n.id); P.offs && P.offs.push((P.t - n.s) / (prefs.speed / 100) * 1000); P.hits++; updScore(); return true; }
+    if (n.p === p && mine(n) && !n.off && !P.hitIds.has(n.id) && !P.judged.has(n.id) && Math.abs(n.s - P.t) <= tol){ P.hitIds.add(n.id); P.offs && P.offs.push((P.t - n.s) / (prefs.speed / 100) * 1000); P.hits++; updScore(); return true; }
   }
   P.wrong++; updScore(); return false;
 }
@@ -965,12 +968,13 @@ const practising = () => prefs.mode !== 'listen';
 const mine = n => prefs.hand === 'B' || n.h === prefs.hand;
 const visible = n => !(practising() && prefs.other === 'hide' && !mine(n));
 function audible(n){
+  if (n.off) return false;
   if (REC.on) return !mine(n) && prefs.other === 'play';
   if (!practising()) return true;
   return mine(n) ? prefs.guide : prefs.other === 'play';
 }
 function buildGroups(){
-  const ns = song.notes.filter(n => mine(n) && n.s >= P.t - .001), g = [];
+  const ns = song.notes.filter(n => mine(n) && !n.off && n.s >= P.t - .001), g = [];
   for (const n of ns){ const last = g[g.length - 1]; if (last && n.s - last.s < .06) last.rem.add(n.p); else g.push({ s:n.s, rem:new Set([n.p]) }); }
   P.groups = g; P.gi = 0; P.waiting = false;
 }
@@ -1014,7 +1018,7 @@ function tick(now){
       if (voices.length > 300) voices.splice(0, 150);
     }
     if (prefs.mode === 'along' && !REC.on){
-      for (let i = P.ptr - 1; i >= 0 && i >= P.ptr - 60; i--){ const n = song.notes[i]; if (n.s < nt - .35 && mine(n) && !P.hitIds.has(n.id) && !P.judged.has(n.id) && n.s >= nt - 2){ P.judged.add(n.id); P.miss++; updScore(); } }
+      for (let i = P.ptr - 1; i >= 0 && i >= P.ptr - 60; i--){ const n = song.notes[i]; if (n.s < nt - .35 && mine(n) && !n.off && !P.hitIds.has(n.id) && !P.judged.has(n.id) && n.s >= nt - 2){ P.judged.add(n.id); P.miss++; updScore(); } }
     }
     const u = Math.floor((nt - OFF()) / unitLen() + 1e-6);
     if (u !== P.lastUnit){ P.lastUnit = u; if ((prefs.metro || (REC.on && nt < REC.from)) && u >= -song.bpb) click(((u % song.bpb) + song.bpb) % song.bpb === 0); }
@@ -1122,8 +1126,9 @@ function draw(){
     const active = P.t >= n.s && P.t < n.s + n.d;
     ctx.globalAlpha = other ? .45 : 1;
     rr(r.x, r.y, r.w, r.h, Math.min(5, r.w / 3));
-    ctx.fillStyle = n.pend ? (active ? '#ffe0bf' : '#ffa94d') : active ? LIT[n.h] : COL[n.h]; ctx.fill();
-    if (!active){ ctx.fillStyle = COLD[n.h]; ctx.fillRect(r.x, r.y + r.h - Math.min(3, r.h / 3), r.w, Math.min(3, r.h / 3)); }
+    if (n.off){ ctx.globalAlpha = .55; ctx.fillStyle = 'rgba(20,28,46,.9)'; ctx.fill(); ctx.setLineDash([4, 3]); ctx.strokeStyle = n.pend ? '#ffa94d' : COL[n.h]; ctx.lineWidth = 1.5; ctx.stroke(); ctx.setLineDash([]); }
+    else { ctx.fillStyle = n.pend ? (active ? '#ffe0bf' : '#ffa94d') : active ? LIT[n.h] : COL[n.h]; ctx.fill(); }
+    if (!active && !n.off){ ctx.fillStyle = COLD[n.h]; ctx.fillRect(r.x, r.y + r.h - Math.min(3, r.h / 3), r.w, Math.min(3, r.h / 3)); }
     if (P.hitIds.has(n.id)){ ctx.strokeStyle = '#fff'; ctx.lineWidth = 1.5; ctx.stroke(); }
     else if (P.judged.has(n.id)){ ctx.strokeStyle = '#ff6b6b'; ctx.lineWidth = 2; ctx.stroke(); }
     if (sel.has(n.id)){ ctx.strokeStyle = '#f5c451'; ctx.lineWidth = 2.5; rr(r.x - 1, r.y - 1, r.w + 2, r.h + 2, 5); ctx.stroke(); }
@@ -1131,14 +1136,14 @@ function draw(){
       const txt = nm(n.p); let fs = 12; ctx.font = '700 12px sans-serif';
       const tw = ctx.measureText(txt).width; if (tw > r.w + 2) fs = Math.max(7, 12 * (r.w + 2) / tw);
       ctx.font = '700 ' + fs.toFixed(1) + 'px sans-serif'; ctx.textAlign = 'center';
-      ctx.fillStyle = 'rgba(5,15,30,.88)'; ctx.fillText(txt, r.x + r.w / 2, Math.max(r.y + fs + 2, Math.min(r.y + r.h, ROLL - 10) - 4)); ctx.textAlign = 'left';
+      ctx.fillStyle = n.off ? 'rgba(200,210,230,.8)' : 'rgba(5,15,30,.88)'; ctx.fillText(txt, r.x + r.w / 2, Math.max(r.y + fs + 2, Math.min(r.y + r.h, ROLL - 10) - 4)); ctx.textAlign = 'left';
     }
     ctx.globalAlpha = 1;
   }
   // hand position guides (where each hand should be)
   for (const h of ['L', 'R']){
     let a = 999, b = -1;
-    for (const n of song.notes){ if (n.s > P.t + 2.2 / (prefs.speed / 100) * .8) break; if (n.h === h && visible(n) && n.s + n.d > P.t - .05){ a = Math.min(a, n.p); b = Math.max(b, n.p); } }
+    for (const n of song.notes){ if (n.s > P.t + 2.2 / (prefs.speed / 100) * .8) break; if (n.h === h && !n.off && visible(n) && n.s + n.d > P.t - .05){ a = Math.min(a, n.p); b = Math.max(b, n.p); } }
     if (b < 0 || !KX[a] || !KX[b]) continue;
     const x0 = KX[a].x, x1 = KX[b].x + KX[b].w, y = ROLL - 8;
     rr(x0, y, x1 - x0, 5, 2.5); ctx.fillStyle = COL[h]; ctx.globalAlpha = .75; ctx.fill(); ctx.globalAlpha = 1;
@@ -1148,7 +1153,7 @@ function draw(){
   if (drag && drag.kind === 'box'){ ctx.strokeStyle = '#f5c451'; ctx.setLineDash([4, 3]); ctx.lineWidth = 1; ctx.strokeRect(Math.min(drag.x0, drag.x), Math.min(drag.y0, drag.y), Math.abs(drag.x - drag.x0), Math.abs(drag.y - drag.y0)); ctx.setLineDash([]); }
   // keyboard
   const lit = {};
-  for (const n of song.notes){ if (n.s > P.t) break; if (P.t < n.s + n.d && visible(n)) lit[n.p] = n.h; }
+  for (const n of song.notes){ if (n.s > P.t) break; if (P.t < n.s + n.d && visible(n) && !n.off) lit[n.p] = n.h; }
   const want = new Set(); if (P.playing && prefs.mode === 'wait' && P.waiting && P.groups[P.gi]) for (const p of P.groups[P.gi].rem) want.add(p);
   const pulse = .5 + .5 * Math.sin(performance.now() / 160);
   const kc = (p, base) => { const f = flash.get(p); if (f) return f.good ? '#8af5b5' : '#ff7a7a'; if (held.has(p)) return '#f5c451'; if (lit[p]) return COL[lit[p]]; if (want.has(p)) return `rgba(245,196,81,${.35 + .45 * pulse})`; return base; };
@@ -1317,7 +1322,7 @@ function paste(){ if (!clip) return; pushUndo(); sel.clear(); for (const c of cl
 
 function refreshUI(){
   const s = selected(), has = s.length > 0;
-  for (const id of ['toR','toL','tDown','tUp','oDown','oUp','quant','delBtn','later','earlier','copyBtn','alignBtn','fitBtn','holdBtn']) $(id).disabled = !has;
+  for (const id of ['toR','toL','tDown','tUp','oDown','oUp','quant','delBtn','muteBtn','later','earlier','copyBtn','alignBtn','fitBtn','holdBtn']) $(id).disabled = !has;
   $('undoBtn').disabled = !undoStack.length; $('redoBtn').disabled = !redoStack.length;
   const el = $('sel');
   if (!has) el.textContent = song.notes.length ? song.notes.length + ' notes. Click a note to select it, double-click empty space to add one.' : 'Double-click empty space to add a note.';
@@ -1326,9 +1331,10 @@ function refreshUI(){
     el.innerHTML = '';
     const B = document.createElement('b'); B.textContent = full(n.p);
     const u = (n.s - OFF()) / unitLen();
-    el.append(B, document.createTextNode(' · bar ' + (Math.floor(u / song.bpb + 1e-6) + 1) + ', beat ' + ((u % song.bpb) + 1).toFixed(2) + ' · ' + (n.d / beatLen()).toFixed(2) + ' beats · ' + (n.h === 'R' ? 'right' : 'left') + ' hand'));
+    el.append(B, document.createTextNode(' · bar ' + (Math.floor(u / song.bpb + 1e-6) + 1) + ', beat ' + ((u % song.bpb) + 1).toFixed(2) + ' · ' + (n.d / beatLen()).toFixed(2) + ' beats · ' + (n.h === 'R' ? 'right' : 'left') + ' hand' + (n.off ? ' · muted' : '')));
   } else { const r = s.filter(n => n.h === 'R').length; el.textContent = s.length + ' notes selected (' + r + ' right, ' + (s.length - r) + ' left)'; }
   $('bpm').value = song.bpm; setTsig();
+  $('muteBtn').textContent = s.length && s.every(n => n.off) ? 'Unmute' : 'Mute';
   $('pasteBtn').disabled = !clip; $('multiBtn').classList.toggle('on', multi); $('barsBtn').classList.toggle('on', barMode); $('linesBtn').classList.toggle('on', lineMode); updStrips();
   $('loopBtn').classList.toggle('on', P.loop); $('aBtn').classList.toggle('on', P.A != null); $('bBtn').classList.toggle('on', P.B != null);
 }
@@ -1363,6 +1369,8 @@ $('lhBtn').onclick = openLH; $('lhClose').onclick = () => $('lhDlg').close(); $(
 $('lhDetect').onclick = () => { detectAll(+$('lhPer').value); renderChordGrid(); autosave(); dirty = true; };
 $('lhPer').onchange = () => { detectAll(+$('lhPer').value); renderChordGrid(); autosave(); dirty = true; };
 $('quant').onclick = quantize;
+function toggleMute(){ const s = selected(); if (!s.length) return; const on = s.every(n => n.off); edit(x => x.forEach(n => { if (on) delete n.off; else n.off = true; })); toast(on ? s.length + ' notes turned back on' : s.length + ' notes muted. They are dashed and silent; press Mute again to bring them back.'); }
+$('muteBtn').onclick = toggleMute;
 $('alignBtn').onclick = alignRH; $('fitBtn').onclick = fitBars; $('holdBtn').onclick = holdNext;
 $('barsBtn').onclick = () => { barMode = !barMode; if (barMode) lineMode = false; refreshUI(); dirty = true; if (barMode) toast('Draw over bars to select them. Shift/Ctrl (or Select many) adds or removes.'); };
 $('linesBtn').onclick = () => { lineMode = !lineMode; if (lineMode) barMode = false; refreshUI(); dirty = true; if (lineMode) toast('Drag the first bar line onto beat 1, then drag a later bar line onto its beat 1. Notes do not move.'); };
@@ -1419,6 +1427,7 @@ addEventListener('keydown', e => {
   else if (!mod && (k === 'r' || k === 'R')) setHand('R');
   else if (!mod && (k === 'l' || k === 'L')) setHand('L');
   else if (!mod && (k === 'q' || k === 'Q')) quantize();
+  else if (!mod && (k === 'm' || k === 'M')) toggleMute();
   else if (k === 'Home'){ seek(P.loop && P.A != null ? P.A : 0); }
 });
 // drop a file anywhere
